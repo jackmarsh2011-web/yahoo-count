@@ -1,0 +1,30 @@
+name: yahoo-count
+# Dispatch-only. The box sends an ENCRYPTED payload; this job decrypts it with the repository secret YC_KEY, runs the batch and uploads an ENCRYPTED result.
+# Public repo: nothing from the payload or from a page is ever printed. The artifact is named neutrally and kept 1 day.
+run-name: batch ${{ inputs.request_id }} q=${{ inputs.n }}
+on:
+  workflow_dispatch:
+    inputs:
+      request_id: { description: "A-Za-z0-9._- up to 48 chars", required: true, type: string }
+      payload: { description: "encrypted batch (opaque)", required: true, type: string }
+      n: { description: "number of items in the batch (checked against the payload)", required: true, type: string }
+      dry_run: { description: "decrypt, validate, write an empty encrypted result; no outside request, no cap check", required: false, type: boolean, default: false }
+concurrency: { group: batch, cancel-in-progress: false }
+permissions: { contents: read, actions: read }
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --quiet --disable-pip-version-check --user -r requirements.txt
+      - name: run
+        env:
+          YC_REQUEST_ID: ${{ inputs.request_id }}
+          YC_N: ${{ inputs.n }}
+          YC_DRY_RUN: ${{ inputs.dry_run }}
+          YC_KEY: ${{ secrets.YC_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 count.py
+      - uses: actions/upload-artifact@v4
+        with: { name: "result-${{ inputs.request_id }}", path: result.bin, retention-days: 1, if-no-files-found: error }
